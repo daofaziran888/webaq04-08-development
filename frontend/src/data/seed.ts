@@ -1,6 +1,128 @@
 import type { EntryRow } from './types'
 
 // 示例数据：首次打开时播种，之后浏览器里的改动优先，重置才会回到这份。
+
+// ============================================================
+// 仪器校准场景演示数据
+// 现场台账含 66 份仪器台账（EQ-1 … EQ-66），其中 EQ-18 为校准过期
+// 并在 2026-12-08 补办校准的重点仪器；其两笔光时域测试
+// OT-18A（2026-12-06，使用已过期旧凭据）与 OT-18B（2026-12-09，
+// 使用 12 月 8 日补校新凭据）构成校准影响看板的核心批次。
+// ============================================================
+
+export const EQ18_NO = 'EQ-18'
+export const OT_18A_NO = 'OT-18A'
+export const OT_18B_NO = 'OT-18B'
+export const EQ18_OLD_CREDENTIAL = 'CAL-EQ18-20251120'
+export const EQ18_NEW_CREDENTIAL = 'CAL-EQ18-20261208'
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+function addOneYear(dateStr: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr)
+  if (!match) return dateStr
+  return `${Number(match[1]) + 1}-${match[2]}-${match[3]}`
+}
+
+const DEVICE_MODELS = [
+  '光时域反射仪 OTDR-1800',
+  '光纤熔接一体机 FSM-90S',
+  '光功率计 OPM-220',
+  '激光光源 OLS-100',
+  '光纤寻障仪 OFDR-300',
+  '光时域反射仪 OTDR-5200',
+]
+const LEDGER_OWNERS = ['台账员 林台', '校准员 周慎', '设备管理员 陈规', '仪表管理员 吴档']
+
+function buildEq18Row(): EntryRow {
+  return {
+    id: 18,
+    status: '已确认',
+    pending: false,
+    abnormal: true,
+    仪器编号: EQ18_NO,
+    仪器型号: '光时域反射仪 OTDR-1800',
+    校准日期: '2025-11-20',
+    校准凭据: EQ18_OLD_CREDENTIAL,
+    校准有效期至: '2026-11-20',
+    登记编号: EQ18_NO,
+    负责人: '台账员 林台',
+    生效版本: 'CAL-EQ18-2025-11',
+    附注: '原校准凭据已于2026-11-20到期；仪器2026-12-08补办校准（新凭据CAL-EQ18-20261208），当前台账记录待补校员另页更正。',
+  }
+}
+
+function buildDeviceSeed(): EntryRow[] {
+  const rows: EntryRow[] = []
+  for (let n = 1; n <= 66; n += 1) {
+    if (n === 18) {
+      rows.push(buildEq18Row())
+      continue
+    }
+    const code = `EQ-${n}`
+    // 其余 65 台仪器的校准日期均落在近 365 天内，保证只有 EQ-18 处于过期态。
+    const month = ((n * 7) % 11) + 1
+    const day = ((n * 13) % 27) + 1
+    const calDate = `2026-${pad2(month)}-${pad2(day)}`
+    const status = n % 13 === 0 ? '草稿' : n % 7 === 0 ? '待确认' : '已确认'
+    rows.push({
+      id: n,
+      status,
+      pending: status !== '已确认',
+      abnormal: false,
+      仪器编号: code,
+      仪器型号: DEVICE_MODELS[n % DEVICE_MODELS.length],
+      校准日期: calDate,
+      校准凭据: `CAL-${code}-2026`,
+      校准有效期至: addOneYear(calDate),
+      登记编号: code,
+      负责人: LEDGER_OWNERS[n % LEDGER_OWNERS.length],
+      生效版本: `CAL-${code}-2026`,
+      附注: `现场台账演示仪器 ${code}，校准状态正常。`,
+    })
+  }
+  return rows
+}
+
+function buildOt18Rows(): EntryRow[] {
+  return [
+    {
+      id: 4,
+      status: '已确认',
+      pending: false,
+      abnormal: false,
+      区段编号: 'SEGM-18（北岭东段 K12+300）',
+      测试波长: '1550nm',
+      衰减值: '0.27',
+      测试日期: '2026-12-06',
+      仪器编号: EQ18_NO,
+      校准凭据: '',
+      登记编号: OT_18A_NO,
+      负责人: '现场测试员 陈屿',
+      生效版本: `OT-18A-20261206`,
+      附注: '12月6日使用EQ-18当日校准凭据完成的原始光时域测试，衰减读数合规；凭据登记前暂留空。',
+    },
+    {
+      id: 5,
+      status: '已确认',
+      pending: false,
+      abnormal: false,
+      区段编号: 'SEGM-18（北岭东段 K12+300）',
+      测试波长: '1550nm',
+      衰减值: '0.24',
+      测试日期: '2026-12-09',
+      仪器编号: EQ18_NO,
+      校准凭据: '',
+      登记编号: OT_18B_NO,
+      负责人: '现场测试员 苏晴',
+      生效版本: `OT-18B-20261209`,
+      附注: '12月9日EQ-18已于12月8日补校后测量，使用新校准凭据，读数可作为合规验证。',
+    },
+  ]
+}
+
 export const SEED_ROWS: Record<string, EntryRow[]> = {
   "segment": [
     {
@@ -123,7 +245,8 @@ export const SEED_ROWS: Record<string, EntryRow[]> = {
       "负责人": "光时域测试样例3",
       "生效版本": "光时域测试样例3",
       "附注": "光时域测试样例3"
-    }
+    },
+    ...buildOt18Rows()
   ],
   "splice": [
     {
@@ -330,47 +453,7 @@ export const SEED_ROWS: Record<string, EntryRow[]> = {
       "附注": "余量记录样例3"
     }
   ],
-  "device": [
-    {
-      "id": 1,
-      "status": "草稿",
-      "pending": true,
-      "abnormal": false,
-      "仪器编号": "DEVI-0001",
-      "仪器型号": "仪器台账样例1",
-      "校准日期": "2026-09-01",
-      "登记编号": "DEVI-0001",
-      "负责人": "仪器台账样例1",
-      "生效版本": "仪器台账样例1",
-      "附注": "仪器台账样例1"
-    },
-    {
-      "id": 2,
-      "status": "待确认",
-      "pending": true,
-      "abnormal": true,
-      "仪器编号": "DEVI-0002",
-      "仪器型号": "仪器台账样例2",
-      "校准日期": "2026-09-02",
-      "登记编号": "DEVI-0002",
-      "负责人": "仪器台账样例2",
-      "生效版本": "仪器台账样例2",
-      "附注": "仪器台账样例2"
-    },
-    {
-      "id": 3,
-      "status": "已确认",
-      "pending": false,
-      "abnormal": false,
-      "仪器编号": "DEVI-0003",
-      "仪器型号": "仪器台账样例3",
-      "校准日期": "2026-09-03",
-      "登记编号": "DEVI-0003",
-      "负责人": "仪器台账样例3",
-      "生效版本": "仪器台账样例3",
-      "附注": "仪器台账样例3"
-    }
-  ],
+  "device": buildDeviceSeed(),
   "photo": [
     {
       "id": 1,

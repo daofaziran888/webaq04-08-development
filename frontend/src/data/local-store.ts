@@ -29,6 +29,14 @@ function readStorage(): Record<string, EntryRow[]> {
 
 let cache: Record<string, EntryRow[]> | null = null
 
+// 另一个标签页/页面写入 entries（例如补校员另页更正仪器校准记录）时，
+// 本页缓存失效，下次读取重新从 localStorage 加载，避免投影停留在旧值。
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY) cache = null
+  })
+}
+
 export function allRows(): Record<string, EntryRow[]> {
   if (cache === null) {
     cache = readStorage()

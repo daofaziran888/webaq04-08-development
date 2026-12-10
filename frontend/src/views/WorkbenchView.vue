@@ -15,6 +15,18 @@
       </div>
     </header>
 
+    <CalibrationReviewPanel v-if="meta.key === 'ot'" />
+
+    <div v-if="meta.key === 'device'" class="device-zone-banner" data-testid="device-calibration-zone-entry">
+      <div>
+        <strong>仪器校准区 · 校准影响看板</strong>
+        <p>按校准批次列出受影响的光时域测试；EQ-18 于 2026-12-08 补校，12 月 6 日使用旧过期凭据的 OT-18A 纳入复查，12 月 9 日的 OT-18B 合规可查。</p>
+      </div>
+      <RouterLink class="btn primary" to="/calibration/EQ-18" data-testid="device-zone-eq18-link">
+        打开 EQ-18 校准看板
+      </RouterLink>
+    </div>
+
     <div class="stat-row">
       <article v-for="item in stats" :key="item.label" class="stat-card">
         <span class="stat-label">{{ item.label }}</span>
@@ -47,7 +59,27 @@
       </thead>
       <tbody>
         <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
-          <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
+          <td v-for="column in meta.fields" :key="column">
+            <RouterLink
+              v-if="meta.key === 'device' && column === '仪器编号'"
+              class="device-cal-link"
+              :to="`/calibration/${encodeURIComponent(String(row[column] ?? ''))}`"
+              :data-testid="`device-cal-link-${row.id}`"
+            >
+              {{ row[column] ?? '—' }}
+            </RouterLink>
+            <template v-else-if="meta.key === 'device' && column === '校准日期'">
+              <span>{{ row[column] ?? '—' }}</span>
+              <span
+                v-if="expiredDeviceCodes.has(String(row['仪器编号'] ?? ''))"
+                class="badge badge-danger mini-expiry"
+                :data-testid="row['仪器编号'] === 'EQ-18' ? 'eq18-expiry-notice' : undefined"
+              >
+                过期
+              </span>
+            </template>
+            <template v-else>{{ row[column] ?? '—' }}</template>
+          </td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
@@ -94,7 +126,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 
 import {
   createEntry,
@@ -103,18 +136,33 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/local-service'
+import { storageKey as entriesStorageKey } from '@/data/local-store'
+import { checkDeviceCalibration } from '@/domain/cross-module'
+import CalibrationReviewPanel from '@/components/CalibrationReviewPanel.vue'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
+const route = useRoute()
 const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
 const filters = ref<Record<string, string>>({})
-const filterFields = meta.fields.slice(0, 3)
+// 前三列作为常规筛选，另外始终提供「登记编号」检索，方便现场凭原测量号/仪器号核对。
+const filterFields = Array.from(
+  new Set([...meta.fields.slice(0, 3), '登记编号'].filter((field) => meta.fields.includes(field))),
+)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const expiredDeviceCodes = computed(() => {
+  if (meta.key !== 'device') return new Set<string>()
+  return new Set(
+    checkDeviceCalibration(rows.value)
+      .filter((item) => item.expired)
+      .map((item) => String(item.deviceRow['仪器编号'] ?? '')),
+  )
+})
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -190,5 +238,21 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+function onStorageChange(event: StorageEvent) {
+  // 另页更正台账（如补校员更正 EQ-18 校准记录）后回到本页时刷新表格。
+  if (event.key === entriesStorageKey()) void reload()
+}
+
+onMounted(() => {
+  const queryReg = route.query.reg
+  if (typeof queryReg === 'string' && queryReg.trim() && meta.fields.includes('登记编号')) {
+    filters.value['登记编号'] = queryReg.trim()
+  }
+  window.addEventListener('storage', onStorageChange)
+  void reload()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('storage', onStorageChange)
+})
 </script>
